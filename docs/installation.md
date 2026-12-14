@@ -156,39 +156,3 @@ cd "$runtime" && python "$project/examples/check_env.py"
 确认 `Native extension` 在本次检出目录中，并看到 `Registered _C_ascend.npu_gemma_rms_norm.default`。若指向系统旧库、报 `undefined symbol` 或缺少该算子，先检查 venv 和构建日志。通过后返回 [README](../README.md#安装后运行) 运行示例和测试。
 
 <a id="offline"></a>
-## 网络超时：在本地下载，再上传
-
-**Git 仓库**：本地能完成 Git 下载时，可用以下 bundle 方式保留检出所需的 Git 元数据。普通网页 ZIP 没有 `.git`，不能直接运行 checkout。新机实测上游使用官方归档并另行核验与恢复 Git 对象，下面给出较简单的替代方案。
-
-```bash
-git clone --bare https://github.com/DiWeQi/AscendMoE-Offload-Qwen3.6-35B-A3B.git project.git &&
-git -C project.git bundle create ../project.bundle --all
-git clone --bare https://github.com/vllm-project/vllm-ascend.git upstream.git &&
-git -C upstream.git update-ref refs/heads/offload-base 636376f5eefbe14264369c2acc929db0e64b18f9 &&
-git -C upstream.git bundle create ../upstream.bundle refs/heads/offload-base
-```
-
-只传所需 bundle 到服务器 `$WORK`，下列命令分别替换第 1、3 步的 clone，目标目录必须不存在。子模块、wheel、模型及 CMake 依赖不包含在 Git bundle 中。
-
-```bash
-git -c core.autocrlf=false clone "$WORK/project.bundle" "$WORK/project"
-git -c core.autocrlf=false clone -b offload-base "$WORK/upstream.bundle" "$WORK/ascend-runtime"
-```
-
-**Python wheel**：可在联网电脑的项目根目录执行以下单行命令（下载目标为 Linux ARM64，非本机运行）。将仅含这 9 个文件的 wheels 目录传到目标机，激活上述 venv 后，改用 `python -m pip install --no-deps --no-index wheels/*.whl`。直接 URL 不会被 `--no-index` 重定向到本地目录。
-
-```bash
-python -m pip --isolated download --dest wheels --no-deps --implementation cp --python-version 3.12 --abi cp312 --platform manylinux_2_28_aarch64 --platform manylinux2014_aarch64 --platform linux_aarch64 --platform manylinux_2_34_aarch64 --require-hashes -r requirements.txt
-```
-
-**CMake**：在本地下载 [Abseil](https://gitcode.com/cann-src-third-party/abseil-cpp/releases/download/20230802.1/abseil-cpp-20230802.1.tar.gz) 和 [Protobuf](https://gitcode.com/cann-src-third-party/protobuf/releases/download/v25.1/protobuf-25.1.tar.gz)。服务器执行 `mkdir -p "$runtime/csrc/third_party/pkg"`，将两份源码包原名上传到该目录。不要覆盖仍在下载的文件。验证后执行第 4 步，不要重复打补丁。
-
-```bash
-(
-    cd "$runtime/csrc/third_party/pkg" || exit 1
-    sha256sum -c - <<'HASH'
-987ce98f02eefbaf930d6e38ab16aa05737234d7afbab2d5c4ea7adbe50c28ed  abseil-cpp-20230802.1.tar.gz
-9bd87b8280ef720d3240514f884e56a712f2218f0d693b48050c836028940a42  protobuf-25.1.tar.gz
-HASH
-)
-```
