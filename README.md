@@ -4,7 +4,7 @@
 
 这个模型的路由专家权重就占 60 GiB。为了给注意力、共享专家、KV/GDN 缓存和计算缓冲区留出空间，我在 vLLM-Ascend 中实现了按层管理的专家驻留与动态换入。单请求、65,536 输入 + 1,024 输出的热前缀测试中，192 Slot 两次实测分别为 **19.399 和 18.506 输出 token/s**。
 
-[核心实现](src/sync_expert_offload_method.py) · [完整补丁](patches/910b2.patch) · [逐请求数据](benchmarks/measurements.json) · [English guide](docs/usage.md)
+[新机安装](docs/installation.md) · [核心实现](src/sync_expert_offload_method.py) · [完整补丁](patches/910b2.patch) · [逐请求数据](benchmarks/measurements.json) · [English guide](docs/usage.md)
 
 ## 为什么分开处理 Prefill 和 Decode
 
@@ -58,25 +58,36 @@ python benchmarks/verify.py
 
 ## 在 910B2 上运行
 
-需要已配置 CANN、torch_npu 和匹配的 vLLM 核心的 Linux 环境。**新克隆的源码不含编译好的原生扩展。** 请使用与当前 Python、PyTorch、torch_npu 和 CANN 匹配的构建。先阅读[版本和内存要求](docs/usage.md)。从本目录执行，使用独立干净的上游检出目录。模型目录末级必须为下方 revision，模型和 tokenizer 需自行准备。
+**第一次部署请先完成[新机安装指南](docs/installation.md)，不要直接运行示例。** 新机实测使用预装 CANN、ATB 和指定 vLLM 核心的 ARM64 开发镜像，不是裸系统。除 64 GiB 显存外，专家权重本身还要占用 60 GiB 锁页主存。建议主存大于 64 GiB，并为模型和构建预留至少 100 GiB 可用磁盘空间。
+
+| 阶段 | 操作 | 通过条件 |
+| --- | --- | --- |
+| 1 | [检查镜像和安装依赖](docs/installation.md#environment) · [requirements.txt](requirements.txt) | 核心提交匹配，FP16 转换成功 |
+| 2 | [准备原始 BF16 模型](docs/installation.md#model) | 26 个权重分片与 11 个配置及分词文件校验通过 |
+| 3 | [检出上游并打补丁](docs/installation.md#source) | 17 项源码哈希全部通过，CATLASS 版本匹配 |
+| 4 | [编译原生扩展](docs/installation.md#build) | 三个本地库生成，RMSNorm 注册成功 |
+
+按第 1 步创建并启用继承镜像依赖的虚拟环境后，在本项目根目录安装 Python 包：
 
 ```bash
-export MODEL_DIR=/path/to/345d467b117d1fd5eda9b879a5988de9ae5f47a7
-export VLLM_ENABLE_V1_MULTIPROCESSING=0
-project="$PWD"
-git -c core.autocrlf=false clone https://github.com/vllm-project/vllm-ascend.git ../ascend-runtime
-cd ../ascend-runtime
-git -c core.autocrlf=false checkout --detach 636376f5eefbe14264369c2acc929db0e64b18f9
-git -c core.autocrlf=false apply --check "$project/patches/910b2.patch"
-git -c core.autocrlf=false apply "$project/patches/910b2.patch"
-sha256sum -c "$project/patches/source.sha256"
-# 在此检出目录准备匹配的原生扩展，见 docs/usage.md
-export PYTHONPATH="$PWD:${PYTHONPATH:-}"
-python "$project/examples/check_env.py" && \
-  python "$project/examples/generate.py"
+python -m pip install --no-deps --require-hashes -r requirements.txt
 ```
 
-哈希按 LF 换行计算。Windows 上仅复核补丁时，也要关闭 Git 自动换行转换。
+清单锁定了 Linux ARM64、CPython 3.12 的 9 个 wheel，不包含驱动、CANN、ATB、vLLM 核心或第 4 步需要编译的原生算子。服务器无法连接 GitHub 时，可[在本地下载再上传](docs/installation.md#offline)。不需要从其他机器复制编译好的 `.so`。
+
+### 安装后运行
+
+以下路径与安装指南一致。在新的 Bash 终端执行，使用自定义工作目录时请相应修改第一行。先用 `npu-smi info` 确认设备健康、没有其他进程。
+
+```bash
+cd "$HOME/ascend-moe" &&
+source ./env.sh &&
+cd "$runtime" &&
+python "$project/examples/check_env.py" &&
+python "$project/examples/generate.py"
+```
+
+另一台 910B2 新实例从源码编译后，364 项测试通过，示例输出 `finish_reason=stop tokens=54`，退出码为 0。生成长度仅供参考。运行后立即用 `echo $?` 查看退出码，再用 `npu-smi info` 确认进程已释放。再次运行不需要重新打补丁。
 
 [环境检查](examples/check_env.py) 会显示实际加载的原生扩展路径、检查补丁源码和 RMSNorm 算子注册。遇到 `undefined symbol` 或缺少 `npu_gemma_rms_norm` 时，请先按[排查说明](docs/usage.md#native-extension-check)修复环境。
 

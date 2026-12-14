@@ -4,6 +4,8 @@ This candidate runs the text decoder of Qwen3.6-35B-A3B on one 64 GiB Ascend 910
 
 ## Requirements
 
+For a new machine, start with the [installation guide (Chinese, with Bash commands)](installation.md). The tested ARM64 image already included CANN, ATB and the pinned vLLM core. The [requirements file](../requirements.txt) pins nine additional or replacement wheels for CPython 3.12, not a complete bare-OS installation. In the guide's virtual environment, run `python -m pip install --no-deps --require-hashes -r requirements.txt` from this repository, then build the native operators. The optional CPU workaround is only for containers exposing the wrong CPU architecture.
+
 - Use vLLM-Ascend `636376f5eefbe14264369c2acc929db0e64b18f9` with the full candidate patch, and vLLM `62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`. The patch SHA-256 is `19e5321826e02ff8b9adc6f21102079b6054816fd03c48b4a419b9e9265d8082`.
 - Use the original BF16 safetensors snapshot with the matching tokenizer. The model directory must end in `345d467b117d1fd5eda9b879a5988de9ae5f47a7`. The loader checks the directory name, architecture, tensor shapes and checkpoint index. These checks alone do not authenticate the files.
 - Provide 60 GiB of pinned host storage for the expert payload alone. Allow additional memory for the runtime, file cache, loading buffers and other model components. A 64 GiB container limit has shown memory pressure in earlier runs. Check host and accelerator headroom on the target system.
@@ -11,7 +13,7 @@ This candidate runs the text decoder of Qwen3.6-35B-A3B on one 64 GiB Ascend 910
 
 ## Native extension check
 
-A Git checkout contains source files. The Ascend worker also loads compiled operators. Follow the [integration steps](../README.md) to apply the patch, then prepare the extension in the same Python environment you will use for inference.
+A Git checkout contains source files. The Ascend worker also loads compiled operators. Follow the [source integration](installation.md#source) and [native build](installation.md#build) steps in the same Python environment you will use for inference.
 
 - Build the pinned checkout with its [build instructions](https://github.com/vllm-project/vllm-ascend/tree/636376f5eefbe14264369c2acc929db0e64b18f9) and matching Python, PyTorch, torch_npu and CANN. Keep the patched checkout first on `PYTHONPATH`.
 - If you already have a compatible build, place or symlink its matching native files into the checkout's `vllm_ascend/` package. The tested setup used `vllm_ascend_C.*.so`, `libvllm_ascend_kernels.so` and `libengram_hixl.so` from one build. Keep them together. The repository distributes no binaries.

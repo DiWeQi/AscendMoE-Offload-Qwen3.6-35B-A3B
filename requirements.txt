@@ -1,0 +1,13 @@
+--index-url https://repo.huaweicloud.com/ascend/repos/pypi/nightly
+--extra-index-url https://repo.huaweicloud.com/ascend/repos/pypi
+--only-binary=:all:
+
+torch @ https://mirror.nju.edu.cn/pytorch/whl/cpu/torch-2.13.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl --hash=sha256:6f307c2c32d764ffc6ff6893b801fad6d4752f3e67966cb8abf1843427c02604
+torchvision @ https://mirror.nju.edu.cn/pytorch/whl/cpu/torchvision-0.28.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl --hash=sha256:2f768c4f6d5adf6d5535061fd69ec44827608bac0e96e12114942a6fdfce1107
+torchaudio @ https://mirror.nju.edu.cn/pytorch/whl/cpu/torchaudio-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl --hash=sha256:b9dd2c6ac144001dc6dac38b564c1de73ac26ef0c195d5037c4a94990b0e2b5a
+torch-npu==2.13.0.post1 --hash=sha256:19861acef4432ab814b62b28b18c5d5efe2695f2b49276f892c18f4137139515
+mindie-motor-coord==3.3.0.dev20261207 --hash=sha256:cb3d3f1054653bb31aa8338119b96faa1ef6be07167e863a64d06693b376d716
+memfabric-hybrid==1.5.0.dev20261112 --hash=sha256:c04fde5c88e704af79b9aa1d60d95e6ae99cb11b549bbfdc29c62daf80714769
+memcache-hybrid==1.5.0.dev20261112 --hash=sha256:746af8ba0d96df8adfca9ada093217d32f04e0e32c6a62d1b5afa6459315f276
+flashinfer-ascend-a3==0.1.0.dev0 --hash=sha256:3990a1931e5f272fb3440cc5a03657913dcc32d78fbbdf444c0f91ad984a20a7
+flash-linear-attention-npu-a2==26.11.0.dev20261210+f7a61ae --hash=sha256:0ade57284c956aab67299c6cda30433b19f5cb1af80a25b96c7163683c5655a8
