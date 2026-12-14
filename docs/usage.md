@@ -1,4 +1,4 @@
-# BF16 expert offload on a single Ascend 910B2
+# AscendMoE-Offload · Qwen3.6-35B-A3B on a single Ascend 910B2
 
 This candidate runs the text decoder of Qwen3.6-35B-A3B on one 64 GiB Ascend 910B2. It keeps a complete, prepared BF16 copy of the routed experts in pinned host memory. Each MoE layer stores a configurable number of resident experts on the NPU. The default configuration leaves expert offload disabled.
 
