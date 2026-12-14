@@ -1,8 +1,7 @@
-"""Verify the archived patch and recompute the six benchmark rows with Python 3."""
+"""Verify the patch, frozen inputs, token IDs and measured service window."""
 
 import hashlib
 import json
-import math
 from pathlib import Path
 from statistics import mean
 
@@ -32,50 +31,124 @@ def verify_source():
             )
 
 
-def summarize(name, run):
-    rows = run["requests"]
-    check(len(rows) == run["completed"] == 5 and run["outputs"] == 5120, name)
-    for i, row in enumerate(rows):
-        check(row["cached"] == (0 if name == "cold192" else 59136), name)
-        check(row["end"] > row["start"] >= (rows[i - 1]["end"] if i else 0), name)
-        check(
-            math.isclose(row["end"] - row["start"], row["elapsed_s"], abs_tol=1e-6),
-            name,
-        )
-        check(
-            math.isclose(
-                (row["elapsed_s"] - row["ttft_s"]) * 1000 / 1023,
-                row["tpot_ms"],
-                abs_tol=1e-5,
-            ),
-            name,
-        )
-    wall = rows[-1]["end"] - rows[0]["start"]
-    metrics = {
-        key: mean(row[key] for row in rows)
-        for key in ("ttft_s", "tpot_ms", "elapsed_s")
-    }
-    metrics.update(
-        wall_s=wall,
-        hit_rate=mean(row["cached"] for row in rows) / 65536,
-        output_tok_s=5120 / wall,
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def verify(data):
+    import gzip
+    from statistics import quantiles
+
+    base = root / "benchmarks" / "decode"
+    prompts = json.loads(gzip.decompress((base / "prompt-ids.json.gz").read_bytes()))
+    manifest = read(base / "frozen.json")["requests"]
+    refs = read(base / "reference.json")
+    order = [0, 1, 2, 3, 4, 0, 1, 2]
+    check(
+        len(prompts["requests"]) == len(manifest) == 5 and len(refs) == 8, "input count"
     )
-    for key, value in metrics.items():
-        check(math.isclose(value, run[key], abs_tol=1e-6), f"{name}: {key}")
-    return metrics
+    for ids, item in zip(prompts["requests"], manifest):
+        digest = hashlib.sha256(
+            json.dumps(ids, separators=(",", ":")).encode()
+        ).hexdigest()
+        check(
+            digest == item["sha256"]
+            and len(ids) == 65536
+            and ids[:59136] + [106] == prompts["warm"],
+            "prompt",
+        )
+    group = data["b8"]
+    steps = data["b8-batches"]
+    check(len(steps) == 1028 and len(group["records"]) == 8, "schedule")
+    for i, s in enumerate(steps):
+        width = 1408 if i < 4 else 768 if i == 4 else 1
+        check(
+            s["rows"] == [width] * 8
+            and s["pre"] == [i < 5] * 8
+            and not s["preempt"]
+            and s["replay"] == int(i >= 5),
+            f"step {i}",
+        )
+        check(
+            0 < s["wall"] <= s["end"] and (i == 0 or steps[i - 1]["end"] < s["end"]),
+            "step wall",
+        )
+    check(
+        data["b8-warm"]["rows"] == [1408] * 42 + [1]
+        and data["b8-warm"]["initial"] == [0] * 40,
+        "warmup",
+    )
+    check(
+        data["check-calls"] == [64] * 40 and data["b8-calls"] == [1023] * 40,
+        "callbacks",
+    )
+    check(data["shutdown"] == dict(streams=0, bindings=0), "shutdown")
+    check(
+        data["intervention"]["updates"] == 81840
+        and data["intervention"]["split"] == 1150,
+        "attention and linear",
+    )
+    tr = group["transfers"]
+    check(tr["replay"] == 1023 and tr["resident_h2d"] % (6 << 20) == 0, "transfers")
+    check(group["wall"] == steps[-1]["end"], "service window")
+    gaps, ttft = [], []
+    for i, j in enumerate(order):
+        r = group["records"][f"b8-{i}"]
+        check(r["ids"] == refs[j] == refs[i] and len(r["ids"]) == 1024, f"row {i} IDs")
+        check(
+            r["cached"] == 59136
+            and r["finish"] == "length"
+            and r["end"] == group["wall"],
+            f"row {i} finish",
+        )
+        t = r["times"]
+        check(
+            t == [s["end"] for s in steps[4:]] and 0 <= r["start"] < t[0],
+            f"row {i} times",
+        )
+        ttft.append(t[0] - r["start"])
+        gaps.append([(b - a) * 1000 for a, b in zip(t, t[1:])])
+    q = list(
+        map(mean, zip(*(quantiles(row, n=100, method="inclusive") for row in gaps)))
+    )
+    wall = group["wall"]
+    decode = sum(s["wall"] for s in steps[5:])
+    print(f"8192/8192 IDs matched | {wall:.6f} s | {8192 / wall:.3f} output tok/s")
+    print(
+        f"With warmup {8192 / (wall + data['b8-warm']['warm_s']):.3f} | decode only {8184 / decode:.3f} tok/s"
+    )
+    print(
+        f"TTFT {mean(ttft):.3f} s | TPOT {mean(map(mean, gaps)):.3f} ms | ITL {q[49]:.3f}/{q[94]:.3f}/{q[98]:.3f} ms"
+    )
+    print(
+        f"Peak {max(data['samples_mib'])} MiB | min free blocks {min(s['free'] for s in steps)} | loads {tr['resident_h2d'] // (6 << 20)}"
+    )
 
 
 if __name__ == "__main__":
+    import csv
+    import sys
+
     verify_source()
-    data = json.loads((root / "benchmarks/measurements.json").read_bytes())
-    check(
-        set(data)
-        == {"baseline", "hot192", "sweep128", "sweep160", "sweep192", "cold192"},
-        "runs",
-    )
-    print("run       TTFT(s) TPOT(ms) elapsed(s)   tok/s  hit(%)")
-    for label, run in data.items():
-        m = summarize(label, run)
-        print(
-            f"{label:10} {m['ttft_s']:6.3f} {m['tpot_ms']:8.3f} {m['elapsed_s']:10.3f} {m['output_tok_s']:7.3f} {100 * m['hit_rate']:7.3f}"
-        )
+    if len(sys.argv) == 1:
+        data = read(root / "benchmarks/measurements.json")
+    elif len(sys.argv) == 2:
+        folder = Path(sys.argv[1])
+        data = {
+            key: read(folder / (key + ".json"))
+            for key in [
+                "b8",
+                "b8-warm",
+                "b8-batches",
+                "b8-calls",
+                "init",
+                "shutdown",
+                "intervention",
+                "check-calls",
+            ]
+        }
+        with (folder / "card.csv").open() as f:
+            data["samples_mib"] = [int(x["used_mib"]) for x in csv.DictReader(f)]
+    else:
+        sys.exit("Usage: python benchmarks/verify.py [run_directory]")
+    verify(data)

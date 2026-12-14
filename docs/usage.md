@@ -2,20 +2,9 @@
 
 The patch keeps 60 GiB of BF16 expert weights in pinned host memory. Each of the 40 MoE layers keeps a subset of its 256 routed experts on the NPU. During decode the router selects eight experts per layer. Each miss transfers 6 MiB from the host.
 
-## Throughput and HBM
+## Fixed workload
 
-The [benchmark](../benchmarks/measurements.json) uses one active request at a time, 65,536 input tokens and 1,024 output tokens per request. The runs below use the same patch, a 3 GiB KV/GDN budget and synchronous single-row graph replay. A warm request reuses 59,136 input tokens.
-
-| Slots per layer | Prefix hit rate | Peak HBM (MiB) | TTFT (s) | TPOT (ms) | Output tokens/s |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 90.23% | 46,530 | 11.240 | 57.428 | 14.627 |
-| 160 | 90.23% | 54,209 | 8.669 | 49.603 | 17.231 |
-| 192 | 90.23% | 61,890 | 7.078 | 47.154 | 18.506 |
-| 192 | 0% | 61,890 | 65.956 | 47.283 | 8.955 |
-
-Increasing `num_device_experts` from 128 to 192 raised throughput by 26.5% at a cost of 15 GiB of HBM. With 192 slots, clearing the prefix cache before each request added nearly 59 seconds to first-token latency but changed TPOT by less than 0.2 ms.
-
-Each run includes five serial requests after warmup. Throughput is the total output token count divided by wall time from the first submission to the last completion, including prefill and submission gaps. It excludes initialization, warmup and HTTP overhead. A separate warm run at 192 slots reached 19.399 tokens/s. Run `python benchmarks/verify.py` from this repository to recompute the results without an NPU.
+One warm group of eight requests (five distinct prompts plus three repeats) produced **66.772 aggregate output tokens/s** including prefill. Each request reused 59,136 of 65,536 input tokens and generated 1,024 tokens. All 8,192 IDs matched the serial reference. This is a single measured window with the [benchmark extension](../benchmarks/decode/run.py). The standalone patch uses a separate policy. See the [report and reproduction steps](benchmark.md) or run `python benchmarks/verify.py` offline.
 
 ## Run a single request
 
