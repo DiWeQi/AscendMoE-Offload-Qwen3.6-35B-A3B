@@ -32,7 +32,7 @@ These measurements used the same patch and a 3 GiB KV/GDN budget. Each run warme
 
 The loader prepares transposed BF16 expert weights in 32-expert chunks. Prefill fills two alternating full-layer buffers from resident NPU slots and host weights. Decode deduplicates selected experts, uses the LRC policy to choose victims, waits for previous readers, and publishes updated slot mappings after transfers complete. The single-row graph updates only selected entries in the host map and transfers the complete map to the device. Multi-row graphs keep the padding-aware path.
 
-The 910B2 path uses grouped matrix multiplication and combines ranked contributions in FP32. Full-vocabulary BF16 logits can differ from an independent per-expert ND reference. Matching greedy tokens on the reported requests does not establish task-level equivalence. Hardware validation covers the 910B2 only. Ascend 950 coverage is limited to software checks. The paired full-residency accuracy evaluation remains outstanding.
+The 910B2 path uses grouped matrix multiplication and combines ranked contributions in FP32. In the [eight-step checks](../benchmarks/numerics.json), the independent per-expert ND reference used the same token history as the candidate. Top-1 matched at every step, although 1,903,713 of 1,986,560 BF16 logits differed in bit pattern (maximum absolute difference 10.3125). Separately, restoring a 1,408-token prefix reduced prefill from 2,048 to 640 tokens and preserved all logits bit for bit. Matching greedy tokens on the reported requests does not establish task-level equivalence. Hardware validation covers the 910B2 only. Ascend 950 coverage is limited to software checks. The paired full-residency accuracy evaluation remains outstanding.
  
 ## Callback failures
 
