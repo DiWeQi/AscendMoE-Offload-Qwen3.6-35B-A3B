@@ -1,8 +1,8 @@
 # ARM64 容器报 Failed to initialize cpuinfo
 
-只针对 `uname -m` 为 `aarch64`、但 `/proc/cpuinfo` 显示 `GenuineIntel` 的异常容器。正常主机跳过本页。优先让平台修复挂载；更换镜像后重新检查。此问题与补丁能否应用、原生库是否匹配是三件不同的事。
+仅适用于 `uname -m` 为 `aarch64`、但 `/proc/cpuinfo` 显示 `GenuineIntel` 的容器。优先修复容器挂载。
 
-若暂时不能更换容器，下面是实测方法的可移植版本：从当前内核读取 HWCAP 和各 CPU 的 MIDR，在独立工作目录生成描述文件，为当前 Bash 的子进程编译一个只重定向 `/proc/cpuinfo` 的兼容库。不修改系统文件。仅在可信、自己独占的目录操作。需要已完成[环境准备](installation.md#environment)，且没有其他 LD_PRELOAD。以下命令仅供这种异常容器使用，退出终端后不再生效。
+无法修复挂载时，可从内核 HWCAP 和各 CPU 的 MIDR 生成描述文件，用 `LD_PRELOAD` 重定向子进程对 `/proc/cpuinfo` 的读取。先完成[环境准备](installation.md#environment)，使用自己独占的可信目录，确保未设置其他 `LD_PRELOAD`。
 
 ```bash
 cd "$WORK" && python - <<'PY'
@@ -37,7 +37,7 @@ with Path("cpuinfo").open("x") as output:
 PY
 ```
 
-仅在上一步成功后继续。以下命令从标准输入编译，不需要下载二进制文件。
+生成描述文件后编译兼容库：
 
 ```bash
 gcc -shared -O2 -fPIC -x c - -ldl -o "$WORK/cpu-view.so" <<'C'
@@ -80,7 +80,7 @@ WRAP_FOPEN(fopen64)
 C
 ```
 
-编译成功后，**只在这一台异常机器**的 `$WORK/env.sh` 末尾追加一次：
+编译成功后，在当前容器的 `$WORK/env.sh` 末尾追加一次：
 
 ```bash
 cat >> "$WORK/env.sh" <<'ENV'

@@ -1,6 +1,6 @@
 # 910B2 新机安装
 
-适用范围：有昇腾开发环境的 Linux ARM64 镜像，不是裸机安装。新实例已实测重新编译原生库、364 项单测和一次生成。下文将实测版本整理为可移植路径和带哈希的依赖清单。按顺序在同一个 Bash 中执行，出错先停止。
+使用预装 CANN、ATB 和指定 vLLM 核心的 Linux ARM64 开发镜像。在同一个 Bash 会话中执行以下命令。
 
 <a id="environment"></a>
 ## 1. 镜像与 Python 依赖
@@ -11,7 +11,7 @@
 | 工具 | CPython 3.12.13、pip、venv、Git、GCC/G++、CMake 4.5.1、Ninja 1.13.2 |
 | Python 基础环境 | 已安装指定 vLLM 核心及依赖，Transformers 5.19.0、Triton 3.6.0、triton-ascend 3.6.0.post2、pytest、huggingface_hub |
 
-[requirements.txt](../requirements.txt) 只锁定在上述镜像上新装或替换的 **9 个 wheel**，含 CPU 版 torch 和 torch-npu。不能靠 pip 安装驱动、CANN 或本文第 4 步的扩展。64 GiB 主存实测有压力，建议更多；工作目录建议有至少 100 GiB 可用空间。若 HOME 所在盘太小，把 WORK 换到数据盘，后续启动也使用相同目录。
+专家权重占 60 GiB 锁页主存，建议主存大于 64 GiB。模型和构建目录建议预留 100 GiB 磁盘空间。若主目录空间不足，将 `WORK` 设在数据盘上。
 
 ```bash
 export WORK="$HOME/ascend-moe"
@@ -39,13 +39,13 @@ if revision != "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca":
 PY
 ```
 
-如不匹配，先更换开发镜像，或按[固定版本的 vLLM 源码](https://github.com/vllm-project/vllm/tree/62d4bc3c7e33b1b6c906e233e6af2d3506c482ca)准备可编辑安装。仅版本号 0.34.0 相同不够。已把项目放在 `$WORK/project` 时跳过 clone。超时可走[离线传输](#offline)。
+按 [vLLM 提交](https://github.com/vllm-project/vllm/tree/62d4bc3c7e33b1b6c906e233e6af2d3506c482ca) 核对核心版本。项目已在 `$WORK/project` 时跳过 clone。
 
 ```bash
 git -c core.autocrlf=false clone https://github.com/DiWeQi/AscendMoE-Offload-Qwen3.6-35B-A3B.git "$WORK/project"
 ```
 
-以下命令在新目录创建 venv 和 env.sh。若镜像安装位置不同，调整 CANN 和 ATB 路径。已有 env.sh 时请检查原文件，不要覆盖。
+虚拟环境继承镜像依赖，[requirements.txt](../requirements.txt) 锁定另外 9 个 wheel。按镜像实际安装位置调整 CANN 和 ATB 路径。
 
 ```bash
 python -m venv --system-site-packages "$WORK/venv"
@@ -67,7 +67,7 @@ test "$(command -v python)" = "$WORK/venv/bin/python" &&
 python -m pip install --no-deps --require-hashes -r "$project/requirements.txt"
 ```
 
-`--no-deps` 是为了保留开发镜像的其余依赖。若 nightly 已下架，使用已保存且哈希一致的 wheel，不要随意换版本。若 ARM 容器的 `/proc/cpuinfo` 显示 GenuineIntel，先看[容器兼容说明](cpu-compat.md)。正常 ARM 主机直接运行探针，预期为 `2.13.0+cpu`、`2.13.0.post1` 和 `tensor([0.2500, 0.8750, 1.5000])`。
+检查 torch、torch-npu 和 FP16 转换。预期为 `2.13.0+cpu`、`2.13.0.post1` 和 `tensor([0.2500, 0.8750, 1.5000])`。若 ARM 容器的 `/proc/cpuinfo` 显示 GenuineIntel，先看[容器兼容说明](cpu-compat.md)。
 
 ```bash
 python -c 'import torch, torch_npu; print(torch.__version__, torch_npu.__version__, torch.linspace(0.25, 1.5, 3, dtype=torch.float16).float())'
@@ -91,7 +91,7 @@ snapshot_download("Qwen/Qwen3.6-35B-A3B", revision=directory.name,
 PY
 ```
 
-新机实测通过公开源分段下载。上面的 Hugging Face 命令是替代方式；也可从 [ModelScope](https://modelscope.cn/models/Qwen/Qwen3.6-35B-A3B) 的 `1a5ae24e867f8d82388070d3f61590158a01d15c` 获取相同文件。两站 revision 不同，按[清单](model.sha256)核验 26 个分片（71,903,776,776 字节）和 11 个辅助文件。
+也可使用 [ModelScope](https://modelscope.cn/models/Qwen/Qwen3.6-35B-A3B) 的 `1a5ae24e867f8d82388070d3f61590158a01d15c`。两站 revision 不同，按同一份[清单](model.sha256)核验 26 个分片和 11 个辅助文件。
 
 ```bash
 (cd "$MODEL_DIR" && sha256sum -c "$project/docs/model.sha256")
@@ -100,7 +100,7 @@ PY
 <a id="source"></a>
 ## 3. 检出上游，应用完整补丁
 
-不要修改系统安装。在线 clone 和[离线传输](#offline)二选一：
+在独立目录检出 vLLM-Ascend，保留系统安装。
 
 ```bash
 git -c core.autocrlf=false clone https://github.com/vllm-project/vllm-ascend.git "$runtime"
@@ -118,7 +118,7 @@ git -c core.autocrlf=false apply "$project/patches/910b2.patch" &&
 sha256sum -c "$project/patches/source.sha256"
 ```
 
-初始化 CATLASS。若镜像已有对应 Git 检出，可先将 `CATLASS_SRC` 设为其绝对路径，避免联网；实测新机使用此方式。否则走上游子模块地址。
+初始化 CATLASS。若镜像已有同版本的 Git 检出，可将 `CATLASS_SRC` 设为其绝对路径。
 
 ```bash
 sub=csrc/third_party/catlass
@@ -134,7 +134,7 @@ test "$(git -C "$sub" rev-parse HEAD)" = 41bf90da655bba3c66d0acd7e00abe33960ecfd
 <a id="build"></a>
 ## 4. 从源码编译原生库
 
-网络不稳定时先预置下方的两个第三方源码包。`ascend910b1` 是本次 **910B2** 实测的构建参数。资源不足时降低并行度。只在子 Shell 内设置构建专用变量。
+910B2 测试使用 `SOC_VERSION=ascend910b1`。主存不足时调低 `OPS_CPU_NUMBER` 和 `MAX_JOBS`。
 
 ```bash
 (
@@ -155,4 +155,16 @@ cd "$runtime" && python "$project/examples/check_env.py"
 
 确认 `Native extension` 在本次检出目录中，并看到 `Registered _C_ascend.npu_gemma_rms_norm.default`。若指向系统旧库、报 `undefined symbol` 或缺少该算子，先检查 venv 和构建日志。通过后返回 [README](../README.md#安装后运行) 运行示例和测试。
 
-<a id="offline"></a>
+<a id="tests"></a>
+## 5. 功能测试
+
+在打过补丁的 vLLM-Ascend 根目录运行。固定版本下共 364 项，包含上游测试。
+
+```bash
+cd "$runtime" &&
+python -m pytest -q tests/ut/distributed/expert_transfer \
+  tests/ut/ops/test_gdn.py tests/ut/ops/test_gdn_layerwise_kv.py \
+  tests/ut/ops/test_gdn_graph_state.py tests/ut/ops/test_gdn_mixed_batch.py
+```
+
+若图回调报 `BF16_GRAPH_ABORT`，进程会以状态码 73 直接退出。检查设备进程后重新启动引擎。
