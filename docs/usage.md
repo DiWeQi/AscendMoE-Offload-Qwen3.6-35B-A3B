@@ -9,12 +9,27 @@ This candidate runs the text decoder of Qwen3.6-35B-A3B on one 64 GiB Ascend 910
 - Provide 60 GiB of pinned host storage for the expert payload alone. Allow additional memory for the runtime, file cache, loading buffers and other model components. A 64 GiB container limit has shown memory pressure in earlier runs. Check host and accelerator headroom on the target system.
 - Use one worker with TP, PP and DP set to one. The tested graph setup uses Model Runner V2, synchronous scheduling and a single decode row. Disable quantization, expert parallelism, speculative decoding, DSpark routing and sleep mode.
 
+## Native extension check
+
+A Git checkout contains source files. The Ascend worker also loads compiled operators. Follow the [integration steps](../README.md) to apply the patch, then prepare the extension in the same Python environment you will use for inference.
+
+- Build the pinned checkout with its [build instructions](https://github.com/vllm-project/vllm-ascend/tree/636376f5eefbe14264369c2acc929db0e64b18f9) and matching Python, PyTorch, torch_npu and CANN. Keep the patched checkout first on `PYTHONPATH`.
+- If you already have a compatible build, place or symlink its matching native files into the checkout's `vllm_ascend/` package. The tested setup used `vllm_ascend_C.*.so`, `libvllm_ascend_kernels.so` and `libengram_hixl.so` from one build. Keep them together. The repository distributes no binaries.
+- Run the check below in a fresh Python process. Inspect the resolved extension path. An older system installation can supply a different binary even when Python loads the patched source. An `undefined symbol` error indicates a linking problem. Check the first import error and rebuild against the active environment before retrying.
+
 ## Run a single request
 
-Start in an environment with the matching vLLM and Ascend runtime and the patched checkout first on the Python import path. The validation environment used `VLLM_ENABLE_V1_MULTIPROCESSING=0`. Set `MODEL_DIR` to the local snapshot directory before launching this example. It is a shell variable for this example only.
+With `project` pointing to this repository and `MODEL_DIR` set to the local snapshot, run the following from the patched checkout.
 
+```bash
+export VLLM_ENABLE_V1_MULTIPROCESSING=0
+export PYTHONPATH="$PWD:${PYTHONPATH:-}"
+python "$project/examples/check_env.py" && python "$project/examples/generate.py"
+```
 
-Run `python examples/generate.py` from this repository. See the [integration steps](../README.md).
+The check prints runtime versions, compares Git revisions where available, verifies the 17 patched files and imports the native extension to check registration of `_C_ascend::npu_gemma_rms_norm`. For a package without Git metadata, verify its revision separately. This check loads no model weights and does not execute a kernel.
+
+The example requests a two-sentence answer with thinking disabled and a 512-token limit. It prints the finish reason and generated token count. A finish reason of `length` means the output reached the cap. The example closes the in-process engine in `finally` to release communication groups before Python finalization. Check stderr for shutdown errors even if generation completed.
 
 ## Choose a slot count
 

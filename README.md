@@ -58,7 +58,7 @@ python benchmarks/verify.py
 
 ## 在 910B2 上运行
 
-需要已配置 CANN、torch_npu、匹配的 vLLM 核心和 vLLM-Ascend 扩展的 Linux 环境。先阅读[版本和内存要求](docs/usage.md)。从本目录执行，使用独立干净的上游检出目录。模型目录末级必须为下方 revision，模型和 tokenizer 需自行准备。
+需要已配置 CANN、torch_npu 和匹配的 vLLM 核心的 Linux 环境。**新克隆的源码不含编译好的原生扩展。** 请使用与当前 Python、PyTorch、torch_npu 和 CANN 匹配的构建。先阅读[版本和内存要求](docs/usage.md)。从本目录执行，使用独立干净的上游检出目录。模型目录末级必须为下方 revision，模型和 tokenizer 需自行准备。
 
 ```bash
 export MODEL_DIR=/path/to/345d467b117d1fd5eda9b879a5988de9ae5f47a7
@@ -70,13 +70,17 @@ git -c core.autocrlf=false checkout --detach 636376f5eefbe14264369c2acc929db0e64
 git -c core.autocrlf=false apply --check "$project/patches/910b2.patch"
 git -c core.autocrlf=false apply "$project/patches/910b2.patch"
 sha256sum -c "$project/patches/source.sha256"
+# 在此检出目录准备匹配的原生扩展，见 docs/usage.md
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
-python "$project/examples/generate.py"
+python "$project/examples/check_env.py" && \
+  python "$project/examples/generate.py"
 ```
 
 哈希按 LF 换行计算。Windows 上仅复核补丁时，也要关闭 Git 自动换行转换。
 
-[示例](examples/generate.py) 是单请求冒烟测试。完整补丁保留实测时的 17 个文件，包含旧的 8 Slot 校验示例。该旧示例依赖历史审计文件，不适合作为当前入口。这里的 src 和 tests 是补丁中便于阅读的源码快照，依赖上游模块。
+[环境检查](examples/check_env.py) 会显示实际加载的原生扩展路径、检查补丁源码和 RMSNorm 算子注册。遇到 `undefined symbol` 或缺少 `npu_gemma_rms_norm` 时，请先按[排查说明](docs/usage.md#native-extension-check)修复环境。
+
+[示例](examples/generate.py) 用聊天模板关闭思考输出，最多生成 512 个 token，打印结束原因和生成长度，并在退出前显式关闭引擎。完整补丁保留实测时的 17 个文件，包含旧的 8 Slot 校验示例。该旧示例依赖历史审计文件，不适合作为当前入口。这里的 src 和 tests 是补丁中便于阅读的源码快照，依赖上游模块。
 
 ## 测试入口
 

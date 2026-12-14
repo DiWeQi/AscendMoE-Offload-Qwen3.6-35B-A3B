@@ -33,8 +33,19 @@ llm = LLM(
         },
     },
 )
-result = llm.generate(
-    ["Explain the difference between prefill and decode."],
-    SamplingParams(temperature=0, max_tokens=64, seed=0),
-)
-print(result[0].outputs[0].text)
+try:
+    result = llm.chat(
+        [
+            {
+                "role": "user",
+                "content": "Explain the difference between prefill and decode in two sentences.",
+            }
+        ],
+        sampling_params=SamplingParams(temperature=0, max_tokens=512, seed=0),
+        chat_template_kwargs={"enable_thinking": False},
+    )
+    output = result[0].outputs[0]
+    print(output.text)
+    print(f"finish_reason={output.finish_reason} tokens={len(output.token_ids)}")
+finally:
+    llm.llm_engine.engine_core.shutdown()
