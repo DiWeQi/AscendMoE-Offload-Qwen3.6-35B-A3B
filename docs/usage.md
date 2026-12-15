@@ -2,6 +2,10 @@
 
 The patch keeps 60 GiB of BF16 expert weights in pinned host memory. Each of the 40 MoE layers keeps a subset of its 256 routed experts on the NPU. During decode the router selects eight experts per layer. Each miss transfers 6 MiB from the host.
 
+## Zero-prefix benchmarks
+
+The optimized BF16 build reached **112.317 output tokens/s** at concurrency 16 (median of 112.040 and 112.594, 4,096 input and 1,024 generated tokens per request). A separate 32-request OpenAI Chat run at concurrency 8 reached **110.803 output tokens/s** with 128 generated tokens per request. Run `python benchmarks/verify_throughput.py` to check the [timing data](benchmark.md#throughput) offline. The published patch and warm-prefix runner below do not include the full optimized build.
+
 ## Fixed workload
 
 One warm group of eight requests (five distinct prompts plus three repeats) produced **66.772 aggregate output tokens/s** including prefill. Each request reused 59,136 of 65,536 input tokens and generated 1,024 tokens. All 8,192 IDs matched the serial reference. This is a single measured window with the [benchmark extension](../benchmarks/decode/run.py). The standalone patch uses a separate policy. See the [report and reproduction steps](benchmark.md) or run `python benchmarks/verify.py` offline.
