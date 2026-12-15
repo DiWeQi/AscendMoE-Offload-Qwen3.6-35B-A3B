@@ -17,7 +17,7 @@
 
 ## 安装与运行
 
-[技术指南](docs/guide.md) · [安装步骤](docs/guide.md#installation) · [运行参数](docs/guide.md#run) · [专家缓存](docs/guide.md#architecture)
+[实现方案](docs/guide.md) · [安装步骤](docs/guide.md#installation) · [运行参数](docs/guide.md#run) · [专家缓存](docs/guide.md#architecture)
 
 ```bash
 source "$HOME/ascend-moe/env.sh"
