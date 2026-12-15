@@ -18,28 +18,12 @@ bash "$project/benchmarks/uniform/run.sh" online
 
 Run `python benchmarks/verify_throughput.py` to check the [timing data](benchmark.md#throughput) offline.
 
-## Historical 192-slot warm-prefix workload
-
-One warm group of eight requests (five distinct prompts plus three repeats) produced **66.772 aggregate output tokens/s** including prefill. Each request reused 59,136 of 65,536 input tokens and generated 1,024 tokens. All 8,192 IDs matched the serial reference. This is a single measured window with the [benchmark extension](../benchmarks/decode/run.py). The standalone patch uses a separate policy. See the [report and reproduction steps](benchmark.md) or run `python benchmarks/verify.py` offline.
-
-## Run a single request
-
-Follow the [installation guide](installation.md) for the ARM64 development image, [Python dependencies](../requirements.txt), [checkpoint checksums](model.sha256) and [native build](installation.md#build). The tested configuration uses TP=PP=DP=1, Model Runner V2 and synchronous scheduling. Allow more than 60 GiB of host memory for the weights and runtime.
-
-```bash
-cd "$HOME/ascend-moe" &&
-source ./env.sh &&
-cd "$runtime" &&
-python "$project/examples/check_env.py" &&
-python "$project/examples/generate.py"
-```
-
-This standalone example uses 192 slots and a 512-token output cap. Use the online command above for the uniform 210-slot configuration with 512-token prefill chunks.
-
 ## Native extension check
 
 `check_env.py` checks the source revisions, 17 patched files and registration of `_C_ascend.npu_gemma_rms_norm` before loading weights. If the native extension resolves to an older system install or reports `undefined symbol`, rebuild in the active environment. Keep the patched checkout first on `PYTHONPATH`.
 
-## Numerical checks
+## Expert offload parameters
 
-In the [eight-step comparison](../benchmarks/numerics.json), grouped and per-expert matrix multiplication produced the same top token at every step. However, 1,903,713 of 1,986,560 BF16 logits differed bitwise, with a maximum absolute difference of 10.3125. This does not establish task-level accuracy equivalence. In a separate test, restoring a 1,408-token prefix reduced prefill from 2,048 to 640 tokens with bitwise-identical logits.
+Both modes use [one default configuration](../benchmarks/uniform/additional_config.json). To supply the same value explicitly, pass `--additional-config '{"expert_offload_config":{"enabled":true,"num_device_experts":210}}'` after the mode. The fixed runner passes this object as the vLLM Python `additional_config` argument. Online mode forwards the JSON to vLLM serve.
+
+The benchmark requires exact routing and enabled offload. It accepts 128–255 slots per layer to cover the B16 Top-8 union. Only 210 was validated for this release. Check available device memory before changing capacity. The 512-token prefill threshold is independent of the slot count.

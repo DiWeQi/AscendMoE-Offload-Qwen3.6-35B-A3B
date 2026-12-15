@@ -21,7 +21,9 @@ def main():
         config = json.loads(
             (Path(__file__).parent / "uniform" / (name + ".json")).read_bytes()
         )
-        offload = config["additional_config"]["expert_offload_config"]
+        offload = json.loads(
+            (Path(__file__).parent / "uniform/additional_config.json").read_bytes()
+        )["expert_offload_config"]
         check(offload["enabled"] and offload["num_device_experts"] == 210, name)
         check(
             config["dtype"] == data["dtype"]

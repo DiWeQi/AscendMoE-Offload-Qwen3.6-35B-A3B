@@ -15,7 +15,6 @@ original_apply = Method.apply
 
 def allocate(self, layer):
     cap = layer.expert_offload_resident.capacity
-    assert cap == 210
     assert self.num_experts == 256 and 128 <= cap < 256
     self.num_experts = 256 - cap
     try:

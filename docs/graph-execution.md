@@ -17,9 +17,3 @@
 ## 均匀 210 的批量执行
 
 [固定批次](../benchmarks/uniform/run.py)在 Prefill 按行拆分符合条件的线性投影，Decode 保持批量 FIA。每个 Full Attention 层的参数提供器一次解析整批长度和块表。固定长窗捕获 1、8、16 行图。[在线入口](../benchmarks/uniform/worker.py)覆盖 1 到 8 行，[回调](../benchmarks/uniform/callback.py)仅使用实际行数更新策略。缺失专家按原生列表顺序交替提交给两条加载流，等所有使用过的流同步后再消费映射。
-
-## 历史 192 槽位的逐请求数值路径
-
-[实验入口](../benchmarks/decode/run.py)在 Prefill 按各行真实长度对符合条件的线性投影分块，计算后拼回。Decode 的十个 Full Attention 层分别注册八个 FIA 任务。每个任务保留自己的 query 和输出切片，重放时解析该行 KV 长度和块表。每步更新 80 个任务，1,023 步共 81,840 次。该路径增加图更新工作，目的是保留逐请求计算形状。
-
-冻结验证覆盖等长、无填充的八行 Decode。未验证动态混批、乱序结束或任意批形状。完整指标见[报告](benchmark.md)。

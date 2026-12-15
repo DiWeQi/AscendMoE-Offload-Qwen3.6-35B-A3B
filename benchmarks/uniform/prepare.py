@@ -6,7 +6,7 @@ import json
 import os
 import re
 import subprocess
-import sys
+import argparse
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,7 +22,32 @@ def score(text, reason, gold):
     return value, bool(match and reason == "stop" and Decimal(value) == Decimal(gold))
 
 
-def prepare(mode):
+def resolve_offload(additional):
+    from vllm_ascend.ascend_config import ExpertOffloadConfig
+    from vllm_ascend.distributed.expert_transfer.expert_offload_config import (
+        validate_expert_offload_layer,
+    )
+
+    if not isinstance(additional, dict) or set(additional) != {"expert_offload_config"}:
+        raise ValueError("Expected additional_config with expert_offload_config only")
+    offload = ExpertOffloadConfig(**additional["expert_offload_config"])
+    validate_expert_offload_layer(offload, 256, 8)
+    if (
+        not offload.enabled
+        or offload.protected_positions is not None
+        or offload.suffix_experts is not None
+    ):
+        raise ValueError(
+            "This BF16 benchmark requires enabled offload and exact routing"
+        )
+    if offload.num_device_experts < 128:
+        raise ValueError(
+            "B16 can route to 16 x 8 distinct experts. At least 128 resident slots are required."
+        )
+    return offload.num_device_experts
+
+
+def prepare(mode, additional=None):
     assert mode in ("fixed", "online")
     model = Path(os.environ["MODEL_DIR"]).resolve()
     assert model.name == "345d467b117d1fd5eda9b879a5988de9ae5f47a7" and model.is_dir()
@@ -37,13 +62,15 @@ def prepare(mode):
     assert (
         cfg["long_prefill_token_threshold"] == 512 and not cfg["enable_prefix_caching"]
     )
-    offload = cfg["additional_config"]["expert_offload_config"]
-    assert offload["enabled"] and offload["num_device_experts"] == 210
+    if additional is None:
+        additional = json.loads(Path("additional_config.json").read_bytes())
+    slots = resolve_offload(additional)
+    cfg["additional_config"] = additional
     cfg.update(model=str(model), tokenizer=str(model))
     Path("config.json").write_text(json.dumps(cfg, indent=2))
     plan = dict(
         online=mode == "online",
-        capacities=[210] * 40,
+        capacities=[slots] * 40,
         lanes=[2],
         widths=[8, 16],
         trials=2,
@@ -91,4 +118,12 @@ def prepare(mode):
 
 
 if __name__ == "__main__":
-    prepare(sys.argv[1])
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("mode", choices=("fixed", "online"))
+    parser.add_argument(
+        "--additional-config", type=json.loads, default=argparse.SUPPRESS
+    )
+    args = parser.parse_args()
+    if hasattr(args, "additional_config") and args.additional_config is None:
+        parser.error("--additional-config must be an object")
+    prepare(args.mode, getattr(args, "additional_config", None))

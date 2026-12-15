@@ -28,4 +28,4 @@ flowchart TD
 
 剩余空间还需容纳非路由权重、图、激活、工作区和运行时。最终可用量以[实机采样](benchmark.md)为准。
 
-[主补丁](../patches/910b2.patch)实现专家存储、传输、流同步及图执行。[扩展](../benchmarks/uniform/callback.py)在图捕获前替换当前进程的 Decode 回调，按当前步真实行数更新热度。独立示例仍走主补丁。换入路径见[权重管理](expert-offload.md)，淘汰规则见[缓存策略](cache-policy.md)，执行顺序见[图重放](graph-execution.md)。
+[主补丁](../patches/910b2.patch)实现专家存储、传输、流同步及图执行。[扩展](../benchmarks/uniform/callback.py)在图捕获前替换当前进程的 Decode 回调，按当前步真实行数更新热度。换入路径见[权重管理](expert-offload.md)，淘汰规则见[缓存策略](cache-policy.md)，执行顺序见[图重放](graph-execution.md)。

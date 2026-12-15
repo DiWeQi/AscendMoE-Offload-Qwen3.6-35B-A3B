@@ -12,12 +12,6 @@
   "kv_cache_memory_bytes": 3087007744,
   "disable_log_stats": true,
   "async_scheduling": false,
-  "additional_config": {
-    "expert_offload_config": {
-      "enabled": true,
-      "num_device_experts": 210
-    }
-  },
   "mamba_cache_mode": "none",
   "block_size": 1280,
   "compilation_config": {

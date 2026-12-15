@@ -1,0 +1,6 @@
+{
+  "expert_offload_config": {
+    "enabled": true,
+    "num_device_experts": 210
+  }
+}

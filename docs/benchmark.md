@@ -52,62 +52,14 @@ bash "$project/benchmarks/uniform/run.sh" online
 
 未设置 `MOE_CPUS` 时继承进程亲和性。固定批次从本地 vLLM Git 提交重建 [32 条输入](../benchmarks/uniform/manifest.json)并校验哈希。未指定 `GSM8K_TEST` 时跳过精度检查，预热顺序随之改变。各轮文件为 `b8-r0.json`、`b16-r0.json`、`b16-r1.json` 和对应的 `*-batches.json`。在线入口用当前虚拟环境启动本机服务和客户端，结果见 `bench.json`。服务器仅监听回环地址，客户端结束后关闭。
 
-## 长上下文 · 前缀命中率 90.23%
+### Expert Offload 参数
 
-**8 条请求在 122.686494 秒内生成 8,192 个 token，端到端聚合吞吐 66.772 tok/s。** 各行均完成指定长度，与串行冻结参考的 8,192 个 ID 逐项一致。
-
-## 工作负载与计时边界
-
-固定输入由 32 个各含 128 个 token 的文本块按确定顺序拼接，五条输入共享前 59,136 个 token。行顺序为 1、2、3、4、5、1、2、3。重复行独立提交和生成，可能增加专家共享。每条输入 65,536 个 token，使用贪心解码、ignore_eos=true，实际输出 1,024 个 token。策略系数用该固定负载的历史路由筛选，运行中只访问当前与过去的路由。
-
-初始化用时 127.183 s。先运行独立短验，建缓存 47.544 s、请求 30.563 s。短验的 520 个输出 ID 全同，64 步 × 40 层的换入列表及完整映射与 Python 对照一致。随后清空前缀缓存、恢复初始专家与策略，独立预热 51.138 s。预热输入为公共前缀加一个不同的 token，分 42 × 1,408 + 1 处理。
-
-服务窗从首条提交前到最后一项输出返回，覆盖提交间隔、Prefill、Decode 和等待。采用进程内引擎，未经过 HTTP。各行实际命中 59,136 个 token，剩余 6,400 个按 4 × 1,408 + 768 计算。首项由 Prefill 产生。
-
-| 统计范围 | 分子 / 分母 | 输出 tok/s |
-|---|---|---:|
-| 完整服务窗 | 8,192 / 122.686494 s | **66.772** |
-| 服务窗加一次建缓存 | 8,192 / 173.824489 s | 47.128 |
-| 纯 Decode 步 | 8,184 / 100.059 s | 81.792 |
-
-Prefill 引擎步合计 22.496 s。其余约 0.132 s 包括请求提交和步间开销。五步 Prefill 后的 1,023 步均为八行图重放，无抢占、无图回退，最少剩 9 个可用块。
-
-## 延迟与资源
-
-| 行 / 输入 | 时延 s | TTFT s | 端到端 tok/s | 首项后 tok/s |
-|---|---:|---:|---:|---:|
-| 1 / 1 | 122.686 | 22.606 | 8.346 | 10.222 |
-| 2 / 2 | 122.672 | 22.592 | 8.348 | 10.222 |
-| 3 / 3 | 122.658 | 22.578 | 8.349 | 10.222 |
-| 4 / 4 | 122.644 | 22.564 | 8.349 | 10.222 |
-| 5 / 5 | 122.630 | 22.550 | 8.350 | 10.222 |
-| 6 / 1 | 122.616 | 22.536 | 8.351 | 10.222 |
-| 7 / 2 | 122.603 | 22.523 | 8.352 | 10.222 |
-| 8 / 3 | 122.589 | 22.509 | 8.353 | 10.222 |
-
-平均 TTFT 22.557 s，TPOT 97.830 ms。逐行按 1,023 个间隔计算 ITL，采用 inclusive 分位数，八行 p50 / p95 / p99 均为 96.316 / 129.289 / 160.215 ms。同一引擎步使用共同的输出返回时间。
-
-- 192 Slot × 40 层，KV/GDN 预算 4 GiB。全程 HBM 采样峰值 64,729 MiB，余量仅 807 MiB。设备采样间隔约 2 s，可能遗漏瞬时峰值。
-- Prefill 整池 H2D 75 GiB、D2D 225 GiB。Decode 共补载 24,927 个专家，H2D 146.057 GiB。字节数来自传输计数器。
-- Host cgroup 使用量采样峰值 8,995,454,976 B，进程 VmRSS 峰值 4,070,216 KiB。两者不能替代完整锁页主存预算。CPU 绑核因可用列表冲突跳过。
-
-## 正确性边界
-
-[冻结参考](../benchmarks/decode/reference.json)来自相同五条输入的单请求 BF16 Offload 运行，按八行顺序排列。逐 ID 对照检验这组贪心输出。未验证全驻留模型的任务精度等价、其他输入、连续到达或持续吞吐。[独立算子对照](../benchmarks/numerics.json)中仍有 BF16 logits 差异。
-
-<a id="reproduce"></a>
-## 复现与核验
-
-实测使用 Python 3.12、Torch 2.13.0+cpu、torch_npu 2.13.0.post1、同步 Model Runner V2 和 FULL_DECODE_ONLY。模型 revision 为 `345d467b117d1fd5eda9b879a5988de9ae5f47a7`，vLLM 核心为 `62d4bc3c7e33b1b6c906e233e6af2d3506c482ca`，vLLM-Ascend 为 `636376f5eefbe14264369c2acc929db0e64b18f9`。详见[安装说明](installation.md)及[参数](../benchmarks/decode/config.json)。原机使用 [CPU 兼容配置](cpu-compat.md)。
-
-在仓库根目录执行 `python benchmarks/verify.py`，仅依赖 Python 标准库。脚本从[归档数据](../benchmarks/measurements.json)读取各行 ID、时戳、逐步批宽和资源采样，核对[冻结输入](../benchmarks/decode/frozen.json)及参考，重算主要指标。
-
-实机请使用空闲的独占 910B2，完成安装后执行以下命令。
+两个入口只发布[均匀 210 默认配置](../benchmarks/uniform/additional_config.json)。使用锁定版本的 [ExpertOffloadConfig](https://github.com/vllm-project/vllm-ascend/blob/636376f5eefbe14264369c2acc929db0e64b18f9/vllm_ascend/ascend_config.py) 和层级校验器。命令行通过 `--additional-config` 传 JSON，固定批次将同一对象传给 `LLM(additional_config=...)`，在线服务将其传给 vLLM CLI。
 
 ```bash
-source "$HOME/ascend-moe/env.sh" &&
-(cd "$runtime" && python "$project/examples/check_env.py") &&
-bash "$project/benchmarks/decode/run.sh"
+offload='{"expert_offload_config":{"enabled":true,"num_device_experts":210}}'
+bash "$project/benchmarks/uniform/run.sh" fixed --additional-config "$offload"
+bash "$project/benchmarks/uniform/run.sh" online --additional-config "$offload"
 ```
 
-[启动脚本](../benchmarks/decode/run.sh)在 WORK 下创建独立目录并编译 C++ 策略，依次执行短验、正式请求和核验。可用 `python benchmarks/verify.py <运行目录>` 重新检查输出。公开入口整理了文件路径、依赖和命名，保留实测计算路径。报告数据来自原始实机运行，整理后的分发入口尚未在新环境完整重跑。
+本基准只开放上述精确路由配置，关闭 offload、DSpark 近似路由和其他附加配置均不支持。为覆盖 B16 每步最多 128 个不同专家，两个入口统一校验 128 ≤ 每层槽位 < 256。参数合法不保证显存足够。所列实测均为 210，改变容量后需重新验证。

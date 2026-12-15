@@ -17,7 +17,15 @@ from vllm_ascend.ops.fused_moe.sync_expert_offload_method import (
     SyncExpertOffloadMoEMethod,
 )
 
-BLOCK = 1408
+# run.py reads these exports through runpy.run_path.
+__all__ = [
+    "LLM",
+    "SamplingParams",
+    "Qwen3_5MoeForConditionalGeneration",
+    "RequestOutputKind",
+    "SyncExpertOffloadMoEMethod",
+]
+
 CORE = "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca"
 
 

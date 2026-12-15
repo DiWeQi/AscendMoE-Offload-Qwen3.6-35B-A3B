@@ -1,4 +1,4 @@
-// B8/B16, full 210-slot resident table. One instance per layer per group.
+// B8/B16, uniform resident capacity from num_device_experts. One instance per layer per group.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
