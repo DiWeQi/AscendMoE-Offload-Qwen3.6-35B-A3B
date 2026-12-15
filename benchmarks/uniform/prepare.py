@@ -65,16 +65,14 @@ def prepare(mode, additional=None):
     if additional is None:
         additional = json.loads(Path("additional_config.json").read_bytes())
     slots = resolve_offload(additional)
+    if mode == "fixed" and slots != 210:
+        raise ValueError("The fixed B8/B16 graph requires num_device_experts=210")
     cfg["additional_config"] = additional
     cfg.update(model=str(model), tokenizer=str(model))
     Path("config.json").write_text(json.dumps(cfg, indent=2))
-    plan = dict(
-        online=mode == "online",
-        capacities=[slots] * 40,
-        lanes=[2],
-        widths=[8, 16],
-        trials=2,
-    )
+    plan = dict(online=mode == "online", widths=[8, 16], trials=2)
+    if mode == "online":
+        plan.update(capacities=[slots] * 40, lanes=[2])
     Path("plan.json").write_text(json.dumps(plan))
     if mode == "online":
         return

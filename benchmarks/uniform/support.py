@@ -41,10 +41,10 @@ def digest(ids):
     return hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
 
 
-def location(symbol, expected):
+def location(symbol, expected, *, checkout=None):
     source = Path(inspect.getfile(symbol)).resolve()
     head = subprocess.check_output(
-        ["git", "-C", str(source.parent), "rev-parse", "HEAD"], text=True
+        ["git", "-C", str(checkout or source.parent), "rev-parse", "HEAD"], text=True
     ).strip()
     assert head == expected, (str(source), head, expected)
     return {"path": str(source), "commit": head}

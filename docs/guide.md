@@ -1,6 +1,6 @@
 # AscendMoE-Offload 实现方案
 
-[安装](#installation) · [运行参数](#run) · [专家缓存](#architecture) · [容器兼容性](#cpu-compat) · [English](#english)
+[安装](#installation) · [运行参数](#run) · [专家缓存](#architecture) · [四线程 H2D](#fixed-h2d) · [常见问题](#faq) · [容器兼容性](#cpu-compat) · [English](#english)
 
 [Qwen3.6-35B-A3B 单卡性能](../README.md#单卡性能) · 昇腾 910B2（64 GiB）· 原始 BF16 权重
 
@@ -86,7 +86,7 @@ python -c 'import torch, torch_npu; print(torch.__version__, torch_npu.__version
 
 ### 2. 模型和分词器
 
-已有模型时，在 `env.sh` 中指定 `MODEL_DIR`，重新加载环境后直接校验文件。模型目录名须为`env.sh` 中的完整 revision，权重须与[文件清单](model.sha256)一致。
+已有模型时，在 `env.sh` 中指定 `MODEL_DIR`，重新加载环境后直接校验文件。模型目录名须为 `env.sh` 中的完整 revision，权重须与[文件清单](model.sha256)一致。
 
 ```bash
 python - <<'PY'
@@ -180,29 +180,49 @@ python -m pytest -q tests/ut/distributed/expert_transfer \
   tests/ut/ops/test_gdn_graph_state.py tests/ut/ops/test_gdn_mixed_batch.py
 ```
 
-若图回调报 `BF16_GRAPH_ABORT`，进程会以状态码 73 直接退出。检查设备进程后重新启动引擎。
-
 <a id="run"></a>
 
 ## 运行参数
 
 [运行脚本](../benchmarks/uniform/run.sh)依赖上面的 vLLM-Ascend 补丁和本仓库的 Python、C++ 扩展。仅向原版 `vllm serve` 传入配置无法启用完整实现。
 
-每次运行使用一张空闲的 910B2。默认配置的显存占用接近 64 GiB，建议独占单卡。
+每次运行使用一张空闲的 910B2。默认配置的显存占用接近 64 GiB。启动脚本在独立目录中复制 vLLM-Ascend 并编译对应的 C++ 库，只有 `fixed` 副本应用[双回调图补丁](../patches/fixed-decode.patch)。
+
+```bash
+source "$HOME/ascend-moe/env.sh"
+bash "$project/benchmarks/uniform/run.sh" fixed
+```
 
 | 模式 | 输入与输出 | 调度 | 结果文件 |
 |---|---|---|---|
-| [`fixed`](../benchmarks/uniform/run.py) | [vLLM 源码片段](../benchmarks/uniform/manifest.json)，每条 4,096 个输入 token、1,024 个输出 token | 8、16、16 并发，每次两批 | `b8-r0.json`、`b16-r0.json`、`b16-r1.json` |
+| [`fixed`](../benchmarks/uniform/run.py) | [vLLM 源码片段](../benchmarks/uniform/manifest.json)，每条 4,096 个输入 token、1,024 个输出 token | B8 一轮，B16 两轮，每轮两批 | `b8-r0.json`、`b16-r0.json`、`b16-r1.json` |
 | [`online`](../benchmarks/uniform/serve.py) | 32 条随机请求，模板前 512 个输入 token，每条 128 个输出 token | 本机 Chat 接口，最多 8 条并发 | `bench.json` |
 
-`fixed` 取每个源文件第 257 个 token 起的连续片段，使用贪心解码。每次测试前重置专家缓存，两批之间保留缓存。`online` 使用模型默认采样参数，随机种子为 1234，服务只监听本机地址。两种模式均忽略 EOS，关闭前缀缓存和投机解码。
+`fixed` 取每个源文件第 257 个 token 起的连续片段，使用贪心解码。每轮开始前重置专家缓存，两批之间保留缓存。`online` 使用模型默认采样参数，随机种子为 1234，服务只监听本机地址。两种模式均忽略 EOS，关闭前缀缓存和投机解码。
 
 运行目录位于 `$WORK` 下，路径见终端输出的 `Run directory`。[启动命令](../README.md#安装与运行)默认使用 `$HOME/ascend-moe/env.sh`，自定义工作目录时请改为实际路径。
 
 | 可选环境变量 | 用途 |
 |---|---|
 | `MOE_CPUS` | CPU 亲和性。实测机器为 `96-119`，默认沿用当前进程设置 |
-| `GSM8K_TEST` | 本地 GSM8K 主测试集 `test.jsonl` 的路径。仅 `fixed` 模式使用，未指定时跳过计时前的抽测 |
+| `GSM8K_TEST` | 本地 GSM8K 主测试集 `test.jsonl` 的路径。仅用于 `fixed`，设置后先校验 8 题和 16 题，未通过则停止。未设置时仅运行固定长度生成 |
+
+### 固定长度生成指标
+
+每轮按[输入清单](../benchmarks/uniform/manifest.json)重建请求并校验 SHA-256，生成结束后核对[完整输出 token ID 的 SHA-256](../benchmarks/uniform/expected.json)。实测 CPU 亲和性为 `96-119`。复现精度检查时，将 `GSM8K_TEST` 设为本地测试集路径。
+
+| 指标 | 计算方式 |
+| --- | --- |
+| E2E Output | 总输出 token 数除以首个请求提交前至末个请求完成的时间 |
+| Decode | 解码生成的 token 数除以所有 Decode 步的累计执行时间，每条请求不含首个 token |
+| TTFT P50 | 每条请求从提交到首个 token 的耗时中位数 |
+| TPOT P50 | 每条请求从首个到最后一个 token 的耗时除以 1,023，再取中位数 |
+
+多轮结果按列取算术平均值，延迟先在每轮内取 P50。复算[表中数据](../README.md#单卡性能)只需 Python 标准库。
+
+```bash
+python "$project/benchmarks/verify_throughput.py"
+```
 
 ### 专家数量
 
@@ -213,7 +233,7 @@ offload='{"expert_offload_config":{"enabled":true,"num_device_experts":210}}'
 bash "$project/benchmarks/uniform/run.sh" fixed --additional-config "$offload"
 ```
 
-`num_device_experts` 是每层驻留在卡上的专家数。16 条请求在同一层最多同时选中 128 个不同的专家，因此[参数检查](../benchmarks/uniform/prepare.py)要求每层 128 至 255 个，且启用原始路由。单卡实测值为 210，其他容量的显存占用需单独确认。
+`num_device_experts` 是每层驻留在卡上的专家数。`fixed` 的四线程实现要求每层 210 个槽位。`online` 使用同一默认配置，容量范围由[参数检查](../benchmarks/uniform/prepare.py)和 vLLM-Ascend 共同约束。
 
 [固定批次配置](../benchmarks/uniform/fixed.json)和[在线配置](../benchmarks/uniform/online.json)的最大序列长度分别为 5,120 和 8,192。两者的 `long_prefill_token_threshold` 均为 512，独立于专家数量。
 
@@ -254,7 +274,7 @@ flowchart TD
 
 ### Decode
 
-[缓存策略](../benchmarks/uniform/policy.cpp)按层独立维护专家热度。设 `S` 为当前层所有请求在这一步选中的专家集合。热度初值为 0，每个解码步更新一次。
+[缓存策略](../benchmarks/uniform/policy.h)按层独立维护专家热度。设 `S` 为当前层所有请求在这一步选中的专家集合。热度初值为 0，每个解码步更新一次。
 
 ```text
 frequency[e] = 0.99 × frequency[e] + 1[e ∈ S]
@@ -264,7 +284,7 @@ frequency[e] = 0.99 × frequency[e] + 1[e ∈ S]
 
 例如，两个请求都选中专家 7，其中一个还选中了专家 99。专家 7 已在槽位 12，本步只缺专家 99。若槽位 0 的原专家被淘汰，专家 99 的权重就写入槽位 0。两个请求共享槽位 12 的权重，各自计算输出。
 
-### 计算图与同步
+### 在线动态批次 · 双流 H2D
 
 [ACL Graph](../src/bf16_decode_graph.py)使用固定的权重和映射缓冲区地址。每次解码可以改变槽位中的专家及其映射。
 
@@ -274,6 +294,35 @@ frequency[e] = 0.99 × frequency[e] + 1[e ∈ S]
 4. 传输完成后，计算图读取新映射，按槽位分派 token，执行两次分组矩阵乘法和中间的 SwiGLU，最后按原路由权重用 FP32 合并结果。
 
 每次图执行结束时记录完成事件。后续换入必须等相关读取完成，才能覆盖原槽位。[在线服务](../benchmarks/uniform/worker.py)按当前批次的请求数选择计算图。
+
+<a id="fixed-h2d"></a>
+
+### 固定批次 · 四线程 H2D
+
+解码时，[四个常驻 CPU 线程](../benchmarks/uniform/fixed_transfer.cpp)通过 `aclrtMemcpy` 从锁页主存同步复制权重。NPU 同时计算已命中的专家。所有专家的 BF16 矩阵运算均在 NPU 上完成。
+
+[两个主机回调](../benchmarks/uniform/fixed_callback.py)分别负责发起换入和确认完成。
+
+1. 第一次回调把专家 99 的 W13 和 W2 交给线程池。复制目标为槽位 0，NPU 此时只读已就绪的槽位，包括专家 7 所在的槽位 12。
+2. 第二次回调等待所有复制完成，再更新槽位映射。NPU 随后计算专家 99 的输出，按原始 Top-8 顺序加权合并两组结果。
+
+两组计算沿用固定图形状。命中组的填充行只指向未被写入的槽位，合并时用掩码丢弃填充结果。复制失败时不发布新映射。固定长度生成共 81,920 个输出 token ID 与双流实现逐一一致。
+
+<a id="faq"></a>
+
+## 常见问题
+
+**为什么 `fixed` 和 `online` 使用不同的换入方式？**
+
+四线程路径只支持固定的 B8 和 B16。在线请求会动态加入或结束，双流路径按当前有效行数处理路由。
+
+**源码或图补丁校验失败怎么办？**
+
+检查 vLLM-Ascend 的提交和换行符，在[独立检出目录](#source)应用一次 910B2 补丁。双回调图补丁由启动脚本自动应用，无需手动修改安装目录。
+
+**图回调报错后如何恢复？**
+
+状态码 73 或 74 表示回调异常。先查看本轮 `engine.log` 的异常堆栈，确认设备进程已退出，再重新启动引擎。失败的换入计划不能继续使用。
 
 <a id="cpu-compat"></a>
 
@@ -392,4 +441,6 @@ The [installation steps](#installation) cover the pinned vLLM checkout, model fi
 - `fixed` uses 4,096 input tokens from each source file and generates 1,024 tokens per request.
 - `online` starts a local OpenAI-compatible server for 32 requests at up to eight concurrent requests.
 
-Both modes use the [same configuration](../benchmarks/uniform/additional_config.json). Only 210 experts per layer were tested. The 512-token prefill chunk size is independent of the cache capacity. See [results](../README.md#单卡性能).
+Both modes use the [same configuration](../benchmarks/uniform/additional_config.json). Only 210 experts per layer were tested. The 512-token prefill chunk size is independent of the cache capacity.
+
+The [fixed-length results](../README.md#单卡性能) use four CPU threads for H2D transfers while the NPU computes cache hits. Online serving uses two transfer streams for dynamic batches.

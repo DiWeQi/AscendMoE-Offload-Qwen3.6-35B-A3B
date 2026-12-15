@@ -1,0 +1,45 @@
+--- a/vllm_ascend/distributed/expert_transfer/bf16_decode_graph.py
++++ b/vllm_ascend/distributed/expert_transfer/bf16_decode_graph.py
+@@ -20,6 +20,8 @@
+         self.layer, self.owner = layer, owner
+         self.ids = torch.empty((owner.max_rows, 8), dtype=torch.int32, device="cpu", pin_memory=True)
+         self.scores = torch.empty((owner.max_rows, 8), dtype=torch.float32, device="cpu", pin_memory=True)
++        self.parts = torch.zeros((3 * owner.max_rows * 8,), dtype=torch.int32, pin_memory=True)
++        self.pending_loads = None
+         self.num_slots = layer.expert_offload_resident.capacity
+         self.mapping = ExpertMapBuffer(256, layer.expert_offload_w13.device)
+         # In-range scratch assignments only for capture warmup, never published to LRC.
+@@ -74,11 +76,21 @@
+             self.ids[:tokens].copy_(ids.int(), non_blocking=True)
+             self.scores[:tokens].copy_(weights.float(), non_blocking=True)
+             torch.npu._launch_host_func(stream, self.update, tokens)
+-        physical = self.mapping.remap(ids.int())
++        if tokens in (8, 16) and torch.npu.is_current_stream_capturing():
++            parts = self.parts[:3*tokens*8].view(3,tokens,8).to(x.device, non_blocking=True)
++            hot = self.group(method, x, parts[0])
++            torch.npu._launch_host_func(stream, self.join_overlap, tokens)
++            cold = self.group(method, x, parts[1])
++            rows = torch.where(parts[2].reshape(-1, 1).bool(), cold, hot)
++        else:
++            rows = self.group(method, x, self.mapping.remap(ids.int()))
++        return method.combine(x, rows, tokens, 8, weights, dispatch, stream)
++
++    def group(self, method, x, physical):
+         gathered, expanded, counts, _ = torch_npu.npu_moe_init_routing_v2(
+             x,
+             physical,
+-            active_num=ids.numel(),
++            active_num=physical.numel(),
+             expert_num=self.num_slots,
+             expert_tokens_num_type=1,
+             expert_tokens_num_flag=True,
+@@ -87,8 +99,7 @@
+         )
+         w13, w2 = self.layer.expert_offload_w13, self.layer.expert_offload_w2
+         output = method.compute_grouped_experts(gathered, counts.long(), w13, w2)
+-        rows = output.index_select(0, expanded.flatten().abs().long())
+-        return method.combine(x, rows, tokens, 8, weights, dispatch, stream)
++        return output.index_select(0, expanded.flatten().abs().long())
+
+
+ class BF16DecodeGraph(ModelAclGraphManager):

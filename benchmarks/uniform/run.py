@@ -22,14 +22,16 @@ assert [h["digest"](x) for x in prompt] == [x["hash"] for x in read("manifest.js
 config = read("config.json")
 imports = dict(
     ascend=h["location"](
-        h["SyncExpertOffloadMoEMethod"], "636376f5eefbe14264369c2acc929db0e64b18f9"
+        h["SyncExpertOffloadMoEMethod"],
+        "636376f5eefbe14264369c2acc929db0e64b18f9",
+        checkout=os.environ["runtime"],
     ),
     core=h["location"](h["Qwen3_5MoeForConditionalGeneration"], h["CORE"]),
 )
-assert Path(imports["ascend"]["path"]).is_relative_to(
-    Path(os.environ["runtime"]).resolve()
-)
+assert Path(imports["ascend"]["path"]).is_relative_to(Path("pr").resolve())
 save("effective.json", dict(config=config, imports=imports))
+capacity = config["additional_config"]["expert_offload_config"]["num_device_experts"]
+assert capacity == 210 and not plan["online"]
 phase = ["init"]
 stop = threading.Event()
 monitor = threading.Thread(target=h["sample_hbm"], args=(stop, phase), daemon=True)
@@ -54,8 +56,7 @@ def reset():
     for i, layer in sorted(pool.bindings.items()):
         r = layer.expert_offload_resident
         assert (
-            r.capacity == plan["capacities"][i]
-            and len(set(r.slot_to_expert.values())) == r.capacity
+            r.capacity == capacity and len(set(r.slot_to_expert.values())) == r.capacity
         )
         loads = [(j, j) for j in range(r.capacity) if r.slot_to_expert[j] != j]
         if loads:
@@ -80,8 +81,6 @@ def counters():
 def measure(label, width, length, indexes, verify, questions=None):
     phase[0] = label + "-reset"
     reset()
-    native["stats"].clear()
-    native["routes"].clear()
     native["reset_native"](graph, verify, width)
     original = NPUModelRunner.prepare_inputs
     blocks = h["pool"](engine)
@@ -176,7 +175,7 @@ def measure(label, width, length, indexes, verify, questions=None):
             wall=now - start,
             transfers=delta,
             updates=updated[0] - prior,
-            calls=[b.calls13 for b in graph.bindings.values()],
+            calls=[b.callback_count for b in graph.bindings.values()],
         ),
     )
     print("DONE", label, now - start, delta, flush=True)
@@ -193,7 +192,7 @@ def measure(label, width, length, indexes, verify, questions=None):
     assert delta["replay"] == len(indexes) // width * (length - 1)
     if width > 1:
         assert updated[0] - prior == 10 * len(indexes) * (length - 1)
-        assert all(b.calls13 == delta["replay"] for b in graph.bindings.values())
+        assert all(b.callback_count == delta["replay"] for b in graph.bindings.values())
     return [x["ids"] for x in records.values()]
 
 
@@ -228,6 +227,7 @@ def accuracy():
                 )
             )
         save(label + "-scores.json", scores)
+        assert len(scores) == width and all(x["correct"] for x in scores)
         print(
             "SCORE", label, sum(x["correct"] for x in scores), len(scores), flush=True
         )
@@ -240,7 +240,11 @@ def execute():
         for width in plan["widths"][:: (-1 if trial % 2 else 1)]:
             if trial and width == 8:
                 continue
-            measure(f"b{width}-r{trial}", width, 1024, list(range(2 * width)), False)
+            result = measure(
+                f"b{width}-r{trial}", width, 1024, list(range(2 * width)), False
+            )
+            assert h["digest"](result) == read("expected.json")[str(width)]
+            assert all(b.pending_loads is None for b in graph.bindings.values())
 
 
 register = attention.register_task
@@ -274,7 +278,7 @@ def register_batch(operation, kwargs, provider):
 
 
 attention.register_task = register_batch
-native = runpy.run_path("callback.py")
+native = runpy.run_path("fixed_callback.py")
 runpy.run_path("prefill.py")
 
 monitor.start()
@@ -292,7 +296,7 @@ try:
     residents = [pool.bindings[i].expert_offload_resident for i in range(40)]
     actual = [r.capacity for r in residents]
     save("capacities.json", actual)
-    assert actual == plan["capacities"]
+    assert actual == [capacity] * 40
     save("init.json", dict(elapsed=clock() - t, capture=list(graph.capture_sizes)))
 
     assert sorted(graph.capture_sizes) == [1, 8, 16] and graph.streams
@@ -302,6 +306,9 @@ try:
     execute()
 finally:
     if engine is not None:
+        torch.npu.synchronize()
+        if "graph" in globals():
+            native["release"](graph)
         engine.engine_core.shutdown()
         save(
             "shutdown.json",
