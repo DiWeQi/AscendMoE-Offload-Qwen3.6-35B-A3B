@@ -1,0 +1,94 @@
+"""Reconstruct inputs from the pinned local vLLM checkout, without network access."""
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+CORE = "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca"
+PROMPT = 'Solve this math word problem. Show brief reasoning. End with a line in the format "Final answer: <number>".\n\n'
+NUMBER = r"[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
+
+
+def score(text, reason, gold):
+    line = text.strip().splitlines()[-1].strip() if text.strip() else ""
+    match = re.fullmatch(r"Final answer:\s*(" + NUMBER + ")", line, re.I | re.ASCII)
+    value = str(Decimal(match[1].replace(",", ""))) if match else None
+    return value, bool(match and reason == "stop" and Decimal(value) == Decimal(gold))
+
+
+def prepare(mode):
+    assert mode in ("fixed", "online")
+    model = Path(os.environ["MODEL_DIR"]).resolve()
+    assert model.name == "345d467b117d1fd5eda9b879a5988de9ae5f47a7" and model.is_dir()
+    core = Path(importlib.util.find_spec("vllm").origin).resolve().parents[1]
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(core), *args])
+
+    assert git("rev-parse", "HEAD").decode().strip() == CORE
+    cfg = json.loads(Path(mode + ".json").read_bytes())
+    assert cfg["dtype"] == "bfloat16" and cfg["tensor_parallel_size"] == 1
+    assert (
+        cfg["long_prefill_token_threshold"] == 512 and not cfg["enable_prefix_caching"]
+    )
+    offload = cfg["additional_config"]["expert_offload_config"]
+    assert offload["enabled"] and offload["num_device_experts"] == 210
+    cfg.update(model=str(model), tokenizer=str(model))
+    Path("config.json").write_text(json.dumps(cfg, indent=2))
+    plan = dict(
+        online=mode == "online",
+        capacities=[210] * 40,
+        lanes=[2],
+        widths=[8, 16],
+        trials=2,
+    )
+    Path("plan.json").write_text(json.dumps(plan))
+    if mode == "online":
+        return
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(model, local_files_only=True)
+    prompts = []
+    for item in json.loads(Path("manifest.json").read_bytes()):
+        text = git("show", CORE + ":" + item["file"]).decode()
+        start = item["offset"]
+        row = tok.encode(text, add_special_tokens=False)[start : start + 4096]
+        assert len(row) == 4096
+        assert (
+            hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).hexdigest()
+            == item["hash"]
+        )
+        prompts.append(row)
+    raw = json.dumps(prompts).encode()
+    assert (
+        hashlib.sha256(raw).hexdigest()
+        == "6ddad044589a99f9302993ad9bc7ccfd677b36ff6cb48b0dba8e74dfd728b408"
+    )
+    Path("inputs.json").write_bytes(raw)
+    if "GSM8K_TEST" in os.environ:
+        rows = Path(os.environ["GSM8K_TEST"]).read_text().splitlines()
+        samples = []
+        for meta in json.loads(Path("samples.json").read_bytes()):
+            question = json.loads(rows[meta["id"]])["question"]
+            encoded = tok.apply_chat_template(
+                [{"role": "user", "content": PROMPT + question}],
+                tokenize=True,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+            ids = list(encoded["input_ids"] if hasattr(encoded, "keys") else encoded)
+            assert hashlib.sha256(json.dumps(ids).encode()).hexdigest() == meta["hash"]
+            samples.append(
+                dict(sample_id=meta["id"], prompt_ids=ids, gold=meta["gold"])
+            )
+        Path("gsm.json").write_text(json.dumps(samples))
+
+
+if __name__ == "__main__":
+    prepare(sys.argv[1])

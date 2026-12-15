@@ -1,0 +1,162 @@
+[
+  {
+    "file": "vllm/models/step5/nvidia/model.py",
+    "offset": 256,
+    "hash": "373bc38470bf00b6906555826565e2c8154b1c79e001bb46e68274480275a1c4"
+  },
+  {
+    "file": "vllm/benchmarks/sweep/serve.py",
+    "offset": 256,
+    "hash": "8d0266497373de1b031f797ef7606ba5d201cac33584219cde1bd119f0826ca2"
+  },
+  {
+    "file": "vllm/model_executor/layers/hpc/rope_norm.py",
+    "offset": 256,
+    "hash": "f0e8b4714dcf4b17986e384ff9c93f81c65ff505867457398b1a8df09a0898d1"
+  },
+  {
+    "file": "vllm/models/deepseek_v4/amd/dspark.py",
+    "offset": 256,
+    "hash": "fbc00c3853ac2718f4c1f3596b0b2ef605066d0f5d49ca98063089fa45aea8f8"
+  },
+  {
+    "file": "vllm/distributed/device_communicators/shm_object_storage.py",
+    "offset": 256,
+    "hash": "a26b730de00525e6e41aeda85b4bbc16a14e39cbb85703f95a0e6887ffbfe7b6"
+  },
+  {
+    "file": "vllm/v1/worker/gpu/spec_decode/dflash/speculator.py",
+    "offset": 256,
+    "hash": "5014ffd654df15346600b582a5316db4cde3f0e3e461be5409dfbfdb511c130e"
+  },
+  {
+    "file": "vllm/model_executor/kernels/mhc/tilelang.py",
+    "offset": 256,
+    "hash": "b1cbca73dbb26ea486fd72414acb4013b5d6d29b0a9d8571bae10381bb1ad2a9"
+  },
+  {
+    "file": "vllm/models/kimi_k3/amd/specialized_decode/mono/attention/mla_back.py",
+    "offset": 256,
+    "hash": "f4f81ad88ae586f6b249b0795ae867ccfbbf7619465a9e9fd66a3e0373c42ea1"
+  },
+  {
+    "file": "vllm/v1/attention/backends/flex_attention.py",
+    "offset": 256,
+    "hash": "32738f9c0996304656b179edb01198c7dcdf8a2200e9ce2e117bdf052ea5b1b0"
+  },
+  {
+    "file": "vllm/models/flint/model.py",
+    "offset": 256,
+    "hash": "7ce8ce9d56b15bff78a5b34a4d44fc577bffea1e7b4da3d74bb95ca0ab30e5d1"
+  },
+  {
+    "file": "vllm/platforms/cpu.py",
+    "offset": 256,
+    "hash": "a51f78119d7716a0d2a1346ec2e5a8ef08c3be102a62c251fc93fc1e6fe8eb2c"
+  },
+  {
+    "file": "vllm/entrypoints/openai/responses/serving.py",
+    "offset": 256,
+    "hash": "d25d89dd0457509b07760ac691e3e68446bdc2d974421616a56f03c22d6ce733"
+  },
+  {
+    "file": "vllm/entrypoints/openai/chat_completion/protocol.py",
+    "offset": 256,
+    "hash": "09a2a19412f00f83d7e55dbf32bc578f85eba166ffc779312d64cfa7b27e0af2"
+  },
+  {
+    "file": "vllm/models/minimax_m3/amd/ops/nvfp4_prefill/kernel.py",
+    "offset": 256,
+    "hash": "a349224ea347a82eea1b51b891b5016cb495e52e428267474441f9d2750ce19d"
+  },
+  {
+    "file": "vllm/model_executor/models/step3_text.py",
+    "offset": 256,
+    "hash": "0497d7e3fc480ba9db3d9a761176168e368e560473eecf9a71ad9a76f1764888"
+  },
+  {
+    "file": "vllm/models/hy_v4/nvidia/attention.py",
+    "offset": 256,
+    "hash": "c0194ca005b6bd6acf644acb8f9b0370345f60e17903385d71519226c204dfa8"
+  },
+  {
+    "file": "vllm/lora/layers/fused_moe.py",
+    "offset": 256,
+    "hash": "1791218e7b5c7b41a34af54694b7d94ebfd908bac9e468a86ed865487ced13e1"
+  },
+  {
+    "file": "vllm/models/inkling/nvidia/mtp.py",
+    "offset": 256,
+    "hash": "8dcbf821f8aefc907b76c7661a11bc7e1f3cc8f1ca9358d46fcdff01f37ae582"
+  },
+  {
+    "file": "vllm/model_executor/kernels/mhc/tilelang_kernels.py",
+    "offset": 256,
+    "hash": "012731993078b2ba5933badfd8fa8133352c8fe032c05ed724a2d7cf70edd0a2"
+  },
+  {
+    "file": "vllm/model_executor/models/minicpm.py",
+    "offset": 256,
+    "hash": "95d92a428e1e38618c3e3e8b0d371f9e9c97eed8197beca418f16180302322b9"
+  },
+  {
+    "file": "vllm/models/step5/amd/model.py",
+    "offset": 256,
+    "hash": "7879a84cef91351e96d46cb90e69c825b4cb05599c4350960a7ac22da69bd344"
+  },
+  {
+    "file": "vllm/models/qwen4_exp/amd/ple_layer.py",
+    "offset": 256,
+    "hash": "3b0580064120ab4e1e9afa2642cae6db6592d5031fb16d65bcdb47c6c4d0f59f"
+  },
+  {
+    "file": "vllm/v1/kv_offload/tiering/manager.py",
+    "offset": 256,
+    "hash": "5e0e3a40d350995065876eefd1c2628e28f0cfcb526621a2915e969a6b9478f6"
+  },
+  {
+    "file": "vllm/v1/worker/gpu/sample/batch_shard.py",
+    "offset": 256,
+    "hash": "018702d5ced7941452ceb8266a0d1ace9be50cd2657cb3c34de5090e0b0ba36b"
+  },
+  {
+    "file": "vllm/entrypoints/pooling/offline.py",
+    "offset": 256,
+    "hash": "3be792998ed118cc73d7ae7685ee168c76fb7dff59f08d51fe2514944d963d5a"
+  },
+  {
+    "file": "vllm/models/inkling/nvidia/model.py",
+    "offset": 256,
+    "hash": "81a9016320e644513abf35e0ac2e25f20e977fe3f9ef48977252c9342838e001"
+  },
+  {
+    "file": "vllm/models/kimi_k3/nvidia/ops/third_party/kda/chunk_intra.py",
+    "offset": 256,
+    "hash": "3614534a964b0079273f2065cace7e92d6c0816f4934b7da580b58bfa9169848"
+  },
+  {
+    "file": "vllm/models/inkling/amd/ops/gluon/rel_mha_extend_gfx950.py",
+    "offset": 256,
+    "hash": "07a5596196e4977da023f5026e361c1c685a91c341a8653e22c82be2dabcd01d"
+  },
+  {
+    "file": "vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py",
+    "offset": 256,
+    "hash": "0c9048e503e9c0a8e8b6aa6dbd952260da27940b55cfaa20335ff6125b668d41"
+  },
+  {
+    "file": "vllm/model_executor/models/transformers/moe.py",
+    "offset": 256,
+    "hash": "48fa2db99bfc9865dec24930f63d50fdf2a21b7de911203f4b972c89d46a14af"
+  },
+  {
+    "file": "vllm/model_executor/models/registry.py",
+    "offset": 256,
+    "hash": "e0fe71edb833143ad5ed9df16174f43f964cbea119294dcb04a5f574bc06aa9f"
+  },
+  {
+    "file": "vllm/v1/attention/ops/ultraquant/triton_unified_attention.py",
+    "offset": 256,
+    "hash": "3148c4dabfd9ba0d2b6396e4faf97fe7907eb03880fbc37e08a86d403530091a"
+  }
+]

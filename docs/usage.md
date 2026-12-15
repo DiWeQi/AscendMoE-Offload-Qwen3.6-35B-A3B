@@ -4,9 +4,21 @@ The patch keeps 60 GiB of BF16 expert weights in pinned host memory. Each of the
 
 ## Zero-prefix benchmarks
 
-The optimized BF16 build reached **112.317 output tokens/s** at concurrency 16 (median of 112.040 and 112.594, 4,096 input and 1,024 generated tokens per request). A separate 32-request OpenAI Chat run at concurrency 8 reached **110.803 output tokens/s** with 128 generated tokens per request. Run `python benchmarks/verify_throughput.py` to check the [timing data](benchmark.md#throughput) offline. The published patch and warm-prefix runner below do not include the full optimized build.
+Each of the 40 layers keeps **210 BF16 experts** on the NPU. Prefill uses a 512-token chunk limit and two buffers of 46 experts each. Cache replacement uses live routing decisions with a fixed capacity per layer.
 
-## Fixed workload
+For 4,096 input and 1,024 generated tokens per request, aggregate throughput was **81.813 output tokens/s** at concurrency 8 and **100.774** at concurrency 16 (mean of 99.995 and 101.553). The separate 32-request OpenAI Chat run at concurrency 8 reached **105.459 output tokens/s**. Peak memory in a separate direct B16 start left only 119 MiB free.
+
+After [installation](installation.md), source the project environment, then run one workload at a time on an idle card. The fixed workload reconstructs prompts from the pinned local vLLM Git checkout. Set `GSM8K_TEST` to a local GSM8K main test JSONL file to include the accuracy checks before timing. Set `MOE_CPUS` to a valid local CPU list to pin the process (96–119 on the test host).
+
+```bash
+source "$HOME/ascend-moe/env.sh"
+bash "$project/benchmarks/uniform/run.sh" fixed
+bash "$project/benchmarks/uniform/run.sh" online
+```
+
+Run `python benchmarks/verify_throughput.py` to check the [timing data](benchmark.md#throughput) offline.
+
+## Historical 192-slot warm-prefix workload
 
 One warm group of eight requests (five distinct prompts plus three repeats) produced **66.772 aggregate output tokens/s** including prefill. Each request reused 59,136 of 65,536 input tokens and generated 1,024 tokens. All 8,192 IDs matched the serial reference. This is a single measured window with the [benchmark extension](../benchmarks/decode/run.py). The standalone patch uses a separate policy. See the [report and reproduction steps](benchmark.md) or run `python benchmarks/verify.py` offline.
 
@@ -22,7 +34,7 @@ python "$project/examples/check_env.py" &&
 python "$project/examples/generate.py"
 ```
 
-The example runs a short chat with a 512-token output cap. It does not benchmark the 65,536-token workload.
+This standalone example uses 192 slots and a 512-token output cap. Use the online command above for the uniform 210-slot configuration with 512-token prefill chunks.
 
 ## Native extension check
 

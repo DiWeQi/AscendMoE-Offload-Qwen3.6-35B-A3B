@@ -1,0 +1,39 @@
+{
+  "dtype": "bfloat16",
+  "tensor_parallel_size": 1,
+  "enforce_eager": false,
+  "language_model_only": true,
+  "enable_prefix_caching": false,
+  "speculative_config": null,
+  "load_format": "safetensors",
+  "max_model_len": 8192,
+  "max_num_batched_tokens": 8192,
+  "max_num_seqs": 8,
+  "kv_cache_memory_bytes": 3087007744,
+  "disable_log_stats": false,
+  "async_scheduling": false,
+  "additional_config": {
+    "expert_offload_config": {
+      "enabled": true,
+      "num_device_experts": 210
+    }
+  },
+  "mamba_cache_mode": "none",
+  "block_size": 1280,
+  "compilation_config": {
+    "mode": 0,
+    "cudagraph_mode": "FULL_DECODE_ONLY",
+    "cudagraph_capture_sizes": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "long_prefill_token_threshold": 512,
+  "gpu_memory_utilization": 0.9
+}
